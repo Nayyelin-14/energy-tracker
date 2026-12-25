@@ -1,15 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Activity,
-  Gauge,
-  Play,
-  Radio,
-  Save,
-  TrendingUp,
-  WifiOff,
-} from "lucide-react";
+import { Activity, Check, GraphUp, Play, WifiOff } from "iconoir-react";
 import { clsx } from "clsx";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
@@ -19,8 +11,10 @@ import {
   Button,
   Card,
   EmptyState,
-  Overline,
+  Input,
+  Select,
   Skeleton,
+  Switch,
 } from "@/components/ui";
 import { getDevicesByUser, simulateDevice, updateUser } from "@/lib/api";
 import { useAsync } from "@/lib/use-async";
@@ -63,7 +57,7 @@ export default function SimulationPage() {
       <>
         <PageHeader title="Simulation" description="Thresholds and synthetic telemetry" />
         <EmptyState
-          icon={<WifiOff size={22} />}
+          icon={<WifiOff width={22} height={22} />}
           title={status === "missing" ? "Demo session not initialized" : "API gateway unreachable"}
           description={error ?? "Start the backend stack, then retry."}
           actions={<Button variant="primary" onClick={() => void refresh()}>Retry</Button>}
@@ -127,7 +121,7 @@ export default function SimulationPage() {
                 ok: true,
                 detail:
                   res.message ??
-                  `${res.readings ?? (mode === "high" ? 5 : 10)} readings dispatched (${mode})`,
+                  `${res.readingsSent ?? (mode === "high" ? 5 : 10)} readings · ${res.totalEnergyKwh ?? "—"} kWh (${mode})`,
               }
             : l,
         ),
@@ -146,16 +140,16 @@ export default function SimulationPage() {
   return (
     <>
       <PageHeader
-        title="Simulation"
+        overline="Simulation"
+        title="Telemetry lab"
         description="Tune the system-wide threshold and push synthetic readings through Kafka"
       />
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
         {/* Threshold settings */}
         <Card className="lg:col-span-5">
-          <div className="mb-4 flex items-center gap-2">
-            <Gauge size={16} className="text-warning-text" />
-            <h2 className="text-[15px] font-semibold text-text">System threshold</h2>
+          <div className="mb-4">
+            <h2 className="type-section text-text">System threshold</h2>
           </div>
 
           <p className="mb-4 text-[12.5px] leading-relaxed text-text-secondary">
@@ -175,44 +169,28 @@ export default function SimulationPage() {
           )}
 
           <form onSubmit={saveSettings} className="flex flex-col gap-4">
-            <label className="flex flex-col gap-1.5">
-              <Overline>Threshold (kWh per evaluation window)</Overline>
-              <input
-                type="number"
-                step="0.1"
-                min="0.1"
-                value={threshold}
-                onChange={(e) => setThresholdInput(e.target.value)}
-                className="h-10 rounded-[var(--radius-sm)] border border-border bg-surface-0 px-3 font-mono text-[15px] tabular text-text focus:border-accent focus:outline-none"
-              />
-            </label>
+            <Input
+              label="Threshold (kWh per evaluation window)"
+              type="number"
+              step="0.1"
+              min="0.1"
+              value={threshold}
+              onChange={(e) => setThresholdInput(e.target.value)}
+              className="font-mono tabular"
+            />
 
-            <div className="flex items-center justify-between rounded-[var(--radius)] bg-surface-1 px-3.5 py-3">
+            <div className="flex items-center justify-between rounded-[var(--radius)] border border-border bg-surface-0 px-3.5 py-3">
               <div>
                 <div className="text-[13px] font-medium text-text">Edge-triggered alerting</div>
                 <div className="text-[11.5px] text-text-muted">
                   Email a notification on each crossing
                 </div>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={alerting}
-                onClick={() => setAlertingInput(!alerting)}
-                className={clsx(
-                  "relative h-5 w-9 rounded-full border transition-colors",
-                  alerting
-                    ? "border-[rgba(16,185,129,0.4)] bg-accent"
-                    : "border-border bg-surface-0",
-                )}
-              >
-                <span
-                  className={clsx(
-                    "absolute top-[2px] h-3.5 w-3.5 rounded-full transition-all",
-                    alerting ? "left-[18px] bg-[#06281c]" : "left-[2px] bg-text-muted",
-                  )}
-                />
-              </button>
+              <Switch
+                checked={alerting}
+                onChange={(next) => setAlertingInput(next)}
+                label="Toggle edge-triggered alerting"
+              />
             </div>
 
             <div className="flex items-center justify-between">
@@ -225,7 +203,7 @@ export default function SimulationPage() {
                 size="sm"
                 disabled={savingSettings || (!thresholdDirty && !alertingDirty)}
               >
-                <Save size={13} />
+                <Check width={13} height={13} />
                 {savingSettings ? "Saving…" : "Save settings"}
               </Button>
             </div>
@@ -236,10 +214,7 @@ export default function SimulationPage() {
         <div className="flex flex-col gap-5 lg:col-span-7">
           <Card>
             <div className="mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Radio size={16} className="text-accent-text" />
-                <h2 className="text-[15px] font-semibold text-text">Dispatch synthetic telemetry</h2>
-              </div>
+              <h2 className="type-section text-text">Dispatch synthetic telemetry</h2>
               <Badge tone={dispatching ? "accent" : "neutral"} dot={!!dispatching}>
                 {dispatching ? "pipeline active" : "idle"}
               </Badge>
@@ -255,21 +230,18 @@ export default function SimulationPage() {
               </div>
             )}
 
-            <label className="mb-3 flex flex-col gap-1.5">
-              <Overline>Target device</Overline>
-              <select
-                value={selectedDevice ?? ""}
-                onChange={(e) => setSelectedDevice(Number(e.target.value) || null)}
-                className="h-9 rounded-[var(--radius-sm)] border border-border bg-surface-0 px-3 text-[13px] text-text focus:border-accent focus:outline-none"
-              >
-                <option value="">Select a device…</option>
-                {(devices.data ?? []).map((d) => (
-                  <option key={d.deviceId} value={d.deviceId}>
-                    #{d.deviceId} · {d.name} ({d.location})
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Select
+              label="Target device"
+              value={selectedDevice ?? ""}
+              onChange={(e) => setSelectedDevice(Number(e.target.value) || null)}
+            >
+              <option value="">Select a device…</option>
+              {(devices.data ?? []).map((d) => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  #{d.deviceId} · {d.name} ({d.location})
+                </option>
+              ))}
+            </Select>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <button
@@ -278,10 +250,10 @@ export default function SimulationPage() {
                 className="panel-raised group flex flex-col items-start gap-1.5 p-4 text-left transition-colors hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <div className="flex w-full items-center justify-between">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] border border-[rgba(16,185,129,0.25)] bg-accent-soft text-accent-text">
-                    <Activity size={14} />
+                  <span className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] border border-accent/25 bg-accent-soft text-accent-text">
+                    <Activity width={14} height={14} />
                   </span>
-                  <Play size={13} className="text-text-muted transition-colors group-hover:text-accent-text" />
+                  <Play width={13} height={13} className="text-text-muted transition-colors group-hover:text-accent-text" />
                 </div>
                 <div className="mt-1 text-[13px] font-semibold text-text">Normal usage</div>
                 <p className="text-[11.5px] leading-snug text-text-secondary">
@@ -292,13 +264,13 @@ export default function SimulationPage() {
               <button
                 onClick={() => void dispatch("high")}
                 disabled={!selected || dispatching != null}
-                className="panel-raised group flex flex-col items-start gap-1.5 p-4 text-left transition-colors hover:border-[rgba(244,63,94,0.4)] disabled:cursor-not-allowed disabled:opacity-50"
+                className="panel-raised group flex flex-col items-start gap-1.5 p-4 text-left transition-colors hover:border-critical/40 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <div className="flex w-full items-center justify-between">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] border border-[rgba(244,63,94,0.28)] bg-critical-soft text-critical-text">
-                    <TrendingUp size={14} />
+                  <span className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] border border-critical/28 bg-critical-soft text-critical-text">
+                    <GraphUp width={14} height={14} />
                   </span>
-                  <Play size={13} className="text-text-muted transition-colors group-hover:text-critical-text" />
+                  <Play width={13} height={13} className="text-text-muted transition-colors group-hover:text-critical-text" />
                 </div>
                 <div className="mt-1 text-[13px] font-semibold text-text">High spike</div>
                 <p className="text-[11.5px] leading-snug text-text-secondary">
@@ -322,7 +294,7 @@ export default function SimulationPage() {
           {/* Pipeline lifecycle log */}
           <Card>
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-[14px] font-semibold text-text">Pipeline activity</h2>
+              <h2 className="type-section text-text">Pipeline activity</h2>
               <span className="font-mono text-[10.5px] text-text-muted">kafka → usage service</span>
             </div>
             {log.length === 0 ? (
@@ -359,7 +331,7 @@ export default function SimulationPage() {
                       <span className="shrink-0 font-mono text-[10px] text-text-muted">
                         {new Date(entry.at).toLocaleTimeString("en-US", { hour12: false })}
                       </span>
-                      <meta.icon className="hidden shrink-0 text-text-muted sm:block" size={13} />
+                      <meta.icon className="hidden shrink-0 text-text-muted sm:block" width={13} height={13} />
                     </li>
                   );
                 })}

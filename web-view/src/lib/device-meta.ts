@@ -1,50 +1,55 @@
 import {
-  BellRing,
+  BellNotification,
   Camera,
-  Lightbulb,
+  LightBulb,
   Lock,
-  Mic,
-  Thermometer,
-  type LucideIcon,
-} from "lucide-react";
+  Microphone,
+  TemperatureUp,
+} from "iconoir-react";
 import type { DeviceType } from "./types";
+import type { ForwardRefExoticComponent, RefAttributes, SVGProps } from "react";
+
+/** Iconoir icon component type — width/height/strokeWidth + standard SVG props. */
+export type DeviceIcon = ForwardRefExoticComponent<
+  Omit<SVGProps<SVGSVGElement>, "ref"> & RefAttributes<SVGSVGElement>
+>;
 
 /**
- * Semantic tint per device type — subtle 8%-wash chips, matching the
- * Precision Telemetry appliance badge spec (no loud fills).
+ * Semantic tint per device type — subtle wash chips. Colors come from CSS
+ * variables (see globals.css) so each theme tunes them for contrast.
  */
 export const DEVICE_META: Record<
   DeviceType,
-  { icon: LucideIcon; tint: string; label: string }
+  { icon: DeviceIcon; tint: string; label: string }
 > = {
   SPEAKER: {
-    icon: Mic,
-    tint: "text-[#c4b5fd] bg-[rgba(196,181,253,0.08)] border-[rgba(196,181,253,0.2)]",
+    icon: Microphone,
+    tint: "text-device-speaker bg-device-speaker-soft border-device-speaker/25",
     label: "Speaker",
   },
   CAMERA: {
     icon: Camera,
-    tint: "text-[#93c5fd] bg-[rgba(147,197,253,0.08)] border-[rgba(147,197,253,0.2)]",
+    tint: "text-device-camera bg-device-camera-soft border-device-camera/25",
     label: "Camera",
   },
   THERMOSTAT: {
-    icon: Thermometer,
-    tint: "text-[#fdba74] bg-[rgba(253,186,116,0.08)] border-[rgba(253,186,116,0.2)]",
+    icon: TemperatureUp,
+    tint: "text-device-thermostat bg-device-thermostat-soft border-device-thermostat/25",
     label: "Thermostat",
   },
   LIGHT: {
-    icon: Lightbulb,
-    tint: "text-[#fde047] bg-[rgba(253,224,71,0.08)] border-[rgba(253,224,71,0.2)]",
+    icon: LightBulb,
+    tint: "text-device-light bg-device-light-soft border-device-light/25",
     label: "Light",
   },
   LOCK: {
     icon: Lock,
-    tint: "text-[#6ee7b7] bg-[rgba(110,231,183,0.08)] border-[rgba(110,231,183,0.2)]",
+    tint: "text-device-lock bg-device-lock-soft border-device-lock/25",
     label: "Lock",
   },
   DOORBELL: {
-    icon: BellRing,
-    tint: "text-[#fda4af] bg-[rgba(253,164,175,0.08)] border-[rgba(253,164,175,0.2)]",
+    icon: BellNotification,
+    tint: "text-device-doorbell bg-device-doorbell-soft border-device-doorbell/25",
     label: "Doorbell",
   },
 };

@@ -78,7 +78,7 @@ public class UsageService {
 
         @KafkaListener(topics = "energy-usage", groupId = "usage-service")
         public void energyUsageEvent(EnergyUsageEvent energyUsageEvent) {
-                log.info("Received energy usage event : {}", energyUsageEvent);
+                log.debug("Received energy usage event : {}", energyUsageEvent);
 
                 Point point = Point.measurement("energy-usage")
                                 .addTag("deviceId", String.valueOf(energyUsageEvent.deviceId()))
@@ -261,7 +261,7 @@ public class UsageService {
                 if (devices == null || devices.isEmpty()) {
                         return UsageDto.builder()
                                         .userId(userId)
-                                        .devices(null)
+                                        .devices(List.of())
                                         .build();
                 }
                 List<String> deviceIdStrings = devices.stream()
@@ -283,7 +283,7 @@ public class UsageService {
                 // Joining — or နဲ့ ဆက်ခြင်း
                 // "deviceId" == "101" or "deviceId" == "102" or "deviceId" == "103"
                 final String deviceFilter = deviceIdStrings.stream()
-                                .map(idStr -> String.format("\"deviceId\" == \"%s\"", idStr))
+                                .map(idStr -> String.format("r.deviceId == \"%s\"", idStr))
                                 .collect(Collectors.joining(" or "));
 
                 String fluxQuery = String.format("""
@@ -354,9 +354,20 @@ public class UsageService {
                         // Set aggregated consumption to 0.0 on error
                         devices.forEach(device -> device.setEnergyConsumed(0.0));
 
+                        final List<DeviceDto> fallbackDevices = devices.stream()
+                                        .map(d -> DeviceDto.builder()
+                                                        .deviceId(d.getDeviceId())
+                                                        .name(d.getName())
+                                                        .type(d.getType())
+                                                        .location(d.getLocation())
+                                                        .userId(d.getUserId())
+                                                        .energyConsumed(d.getEnergyConsumed())
+                                                        .build())
+                                        .collect(Collectors.toList());
+
                         return UsageDto.builder()
                                         .userId(userId)
-                                        .devices(null)
+                                        .devices(fallbackDevices)
                                         .build();
                 }
 
@@ -622,7 +633,7 @@ public class UsageService {
 
         private static String buildDeviceFilter(List<Long> deviceIds) {
                 return deviceIds.stream()
-                                .map(id -> String.format("\"deviceId\" == \"%s\"", id))
+                                .map(id -> String.format("r.deviceId == \"%s\"", id))
                                 .collect(Collectors.joining(" or "));
         }
 

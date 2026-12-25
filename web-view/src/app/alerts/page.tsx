@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BellOff, ShieldCheck, TriangleAlert, WifiOff } from "lucide-react";
+import { BellOff, ShieldCheck, WarningTriangle as TriangleAlert, WifiOff } from "iconoir-react";
 import { clsx } from "clsx";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
@@ -46,7 +46,7 @@ export default function AlertsPage() {
       <>
         <PageHeader title="Alerts" description="Threshold violation ledger" />
         <EmptyState
-          icon={<WifiOff size={22} />}
+          icon={<WifiOff width={22} height={22} />}
           title={status === "missing" ? "Demo session not initialized" : "API gateway unreachable"}
           description={error ?? "Start the backend stack, then retry."}
           actions={<Button variant="primary" onClick={() => void refresh()}>Retry</Button>}
@@ -61,7 +61,8 @@ export default function AlertsPage() {
   return (
     <>
       <PageHeader
-        title="Alerts"
+        overline="Alerts"
+        title="Incident ledger"
         description="Chronological record of threshold evaluations"
         actions={
           <SegmentedControl
@@ -81,19 +82,19 @@ export default function AlertsPage() {
         <SummaryCard
           label="Total events"
           value={String(alerts.data?.length ?? 0)}
-          icon={<TriangleAlert size={13} className="text-text-muted" />}
+          icon={<TriangleAlert width={13} height={13} className="text-text-muted" />}
         />
         <SummaryCard
           label="Threshold breaches"
           value={String(violationCount)}
           tone={violationCount > 0 ? "critical" : "neutral"}
-          icon={<TriangleAlert size={13} />}
+          icon={<TriangleAlert width={13} height={13} />}
         />
         <SummaryCard
           label="Emails pending"
           value={String(unsentCount)}
           tone={unsentCount > 0 ? "warning" : "neutral"}
-          icon={<ShieldCheck size={13} />}
+          icon={<ShieldCheck width={13} height={13} />}
         />
       </div>
 
@@ -115,7 +116,7 @@ export default function AlertsPage() {
         </div>
       ) : filtered.length === 0 ? (
         <EmptyState
-          icon={<BellOff size={22} />}
+          icon={<BellOff width={22} height={22} />}
           title={filter === "all" ? "No alerts recorded" : "Nothing matches this filter"}
           description={
             filter === "all"
@@ -144,11 +145,11 @@ function AlertLedgerRow({ alert }: { alert: AlertDto }) {
         className={clsx(
           "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border",
           over
-            ? "border-[rgba(244,63,94,0.28)] bg-critical-soft text-critical-text"
-            : "border-[rgba(245,158,11,0.28)] bg-warning-soft text-warning-text",
+            ? "border-critical/28 bg-critical-soft text-critical-text"
+            : "border-warning/28 bg-warning-soft text-warning-text",
         )}
       >
-        <TriangleAlert size={14} />
+        <TriangleAlert width={14} height={14} />
       </span>
 
       <div className="min-w-0 flex-1">

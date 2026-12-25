@@ -4,7 +4,7 @@ spring:
 
   # --- MySQL ---
   datasource:
-    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:home_energy_tracker}?sslMode=DISABLED&allowPublicKeyRetrieval=true
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3307}/${MYSQL_DATABASE:home_energy_tracker}?sslMode=DISABLED&allowPublicKeyRetrieval=true
     username: ${MYSQL_USER:energy_app}
     password: ${MYSQL_PASSWORD:EnergyApp_2026_Strong!}
     driver-class-name: com.mysql.cj.jdbc.Driver

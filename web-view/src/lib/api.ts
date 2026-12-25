@@ -132,11 +132,13 @@ export const getSavingTips = (userId: number, opts?: { provider?: string; model?
 export const getOverviewInsight = (userId: number, opts?: { provider?: string; model?: string; days?: number }) =>
   request<InsightDto>(`/insight/overview/${userId}${qs(opts)}`);
 
-/** Open an SSE stream of saving-tip chunks. Returns the reader for cleanup. */
+/** Open an SSE stream of saving-tip chunks. Resolves when the stream ends.
+ *  `onError` surfaces mid-stream failures the caller should surface to the user. */
 export async function streamSavingTips(
   userId: number,
   onChunk: (text: string) => void,
   opts?: { provider?: string; model?: string; days?: number },
+  onError?: (err: unknown) => void,
 ): Promise<() => void> {
   const res = await fetch(
     `${BASE}/insight/saving-tips/stream/${userId}${qs(opts)}`,
@@ -148,27 +150,46 @@ export async function streamSavingTips(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let cancelled = false;
+  let buffer = "";
+  let event = "message";
+  let gotDelta = false;
 
   (async () => {
     while (!cancelled) {
       const { done, value } = await reader.read();
       if (done) break;
-      const text = decoder.decode(value, { stream: true });
-      // SSE frames look like: data:{"chunk":"..."} — extract payload chunks
-      for (const line of text.split("\n")) {
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        if (line.startsWith("event:")) {
+          event = line.slice(6).trim();
+          continue;
+        }
         if (!line.startsWith("data:")) continue;
         const payload = line.slice(5).trim();
         if (!payload || payload === "[DONE]") continue;
         try {
-          const parsed = JSON.parse(payload) as { chunk?: string; tips?: string };
-          const chunk = parsed.chunk ?? parsed.tips;
-          if (chunk) onChunk(chunk);
+          // Backend streams named events: meta / text {delta} / usage /
+          // done {tips} / error. Live generation delivers text deltas;
+          // canned & cached fast-paths put the full tips on the done event.
+          const parsed = JSON.parse(payload) as { delta?: string; tips?: string };
+          if (event === "text" && parsed.delta) {
+            gotDelta = true;
+            onChunk(parsed.delta);
+          } else if (event === "done" && parsed.tips && !gotDelta) {
+            onChunk(parsed.tips);
+          }
         } catch {
-          // partial frame; ignore
+          // partial frame; buffered until the newline arrives
         }
       }
     }
-  })().catch(() => {});
+  })().catch((err) => {
+    // A mid-stream network/provider failure must reach the caller —
+    // swallowing it would render a partial result as if it completed.
+    if (!cancelled) onError?.(err);
+  });
 
   return () => {
     cancelled = true;

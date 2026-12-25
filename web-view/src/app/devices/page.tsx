@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Cpu, MapPin, Pencil, Plus, Trash2, WifiOff, X } from "lucide-react";
+import { useId, useMemo, useState } from "react";
+import { Cpu, EditPencil, MapPin, Plus, Trash, WifiOff } from "iconoir-react";
 import { clsx } from "clsx";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
@@ -9,9 +9,11 @@ import {
   AlertBanner,
   Badge,
   Button,
-  Card,
+  Dialog,
+  Drawer,
   EmptyState,
-  Overline,
+  Input,
+  Select,
   Skeleton,
 } from "@/components/ui";
 import {
@@ -72,7 +74,7 @@ export default function DevicesPage() {
       <>
         <PageHeader title="Devices" description="Registered monitoring hardware" />
         <EmptyState
-          icon={<WifiOff size={22} />}
+          icon={<WifiOff width={22} height={22} />}
           title={status === "missing" ? "Demo session not initialized" : "API gateway unreachable"}
           description={error ?? "Start the backend stack, then retry."}
           actions={<Button variant="primary" onClick={() => void refresh()}>Retry</Button>}
@@ -84,11 +86,12 @@ export default function DevicesPage() {
   return (
     <>
       <PageHeader
-        title="Devices"
+        overline="Devices"
+        title="Registry"
         description={`${devices.data?.length ?? 0} registered nodes for ${user.name || user.email}`}
         actions={
           <Button variant="primary" size="sm" onClick={() => setModal({ kind: "create" })}>
-            <Plus size={14} /> Register device
+            <Plus width={14} height={14} /> Register device
           </Button>
         }
       />
@@ -113,50 +116,60 @@ export default function DevicesPage() {
         <DevicesSkeletonGrid />
       ) : grouped.length === 0 ? (
         <EmptyState
-          icon={<Cpu size={22} />}
+          icon={<Cpu width={22} height={22} />}
           title="No devices registered"
           description="Register your first monitoring node — speakers, cameras, thermostats, lights, locks, or doorbells."
           actions={
             <Button variant="primary" onClick={() => setModal({ kind: "create" })}>
-              <Plus size={14} /> Register first device
+              <Plus width={14} height={14} /> Register first device
             </Button>
           }
         />
       ) : (
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-7">
           {grouped.map(([type, list]) => {
             const meta = DEVICE_META[type];
             const Icon = meta.icon;
             return (
               <section key={type}>
-                <div className="mb-2.5 flex items-center gap-2">
-                  <span className={clsx("flex h-6 w-6 items-center justify-center rounded-[5px] border", meta.tint)}>
-                    <Icon size={12} />
+                <div className="mb-3 flex items-center gap-2">
+                  <span className={clsx("flex h-6 w-6 items-center justify-center rounded-md border", meta.tint)}>
+                    <Icon width={12} height={12} />
                   </span>
                   <h2 className="text-[13px] font-semibold text-text">{meta.label}s</h2>
                   <span className="font-mono text-[11px] text-text-muted">{list.length}</span>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                   {list.map((d) => (
-                    <Card
+                    <div
                       key={d.deviceId}
-                      raised
-                      className="cursor-pointer transition-colors hover:border-border-strong"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => setDetail(d)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setDetail(d);
+                        }
+                      }}
+                      className="panel cursor-pointer p-4 transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="truncate text-[13.5px] font-semibold text-text">{d.name}</div>
-                          <div className="mt-0.5 flex items-center gap-1 truncate text-[11.5px] text-text-muted">
-                            <MapPin size={11} /> {d.location}
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className={clsx("flex h-9 w-9 shrink-0 items-center justify-center rounded-full border", meta.tint)}>
+                            <Icon width={15} height={15} />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="truncate text-[13.5px] font-semibold text-text">{d.name}</div>
+                            <div className="mt-0.5 flex items-center gap-1 truncate text-[11.5px] text-text-muted">
+                              <MapPin width={11} height={11} /> {d.location}
+                            </div>
                           </div>
                         </div>
                         <Badge>{meta.label}</Badge>
                       </div>
-                      <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5">
-                        <span className="font-mono text-[10.5px] text-text-muted">
-                          ID {d.deviceId}
-                        </span>
+                      <div className="mt-3.5 flex items-center justify-between border-t border-border pt-2.5">
+                        <span className="font-mono text-[10.5px] text-text-muted">ID {d.deviceId}</span>
                         <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                           <Button
                             size="sm"
@@ -165,7 +178,7 @@ export default function DevicesPage() {
                             onClick={() => setModal({ kind: "edit", device: d })}
                             aria-label={`Edit ${d.name}`}
                           >
-                            <Pencil size={12} />
+                            <EditPencil width={12} height={12} />
                           </Button>
                           <Button
                             size="sm"
@@ -174,11 +187,11 @@ export default function DevicesPage() {
                             onClick={() => setPendingDelete(d)}
                             aria-label={`Delete ${d.name}`}
                           >
-                            <Trash2 size={12} />
+                            <Trash width={12} height={12} />
                           </Button>
                         </div>
                       </div>
-                    </Card>
+                    </div>
                   ))}
                 </div>
               </section>
@@ -217,10 +230,10 @@ export default function DevicesPage() {
                   setDetail(null);
                 }}
               >
-                <Pencil size={12} /> Edit
+                <EditPencil width={12} height={12} /> Edit
               </Button>
               <Button size="sm" variant="danger" onClick={() => setPendingDelete(detail)}>
-                <Trash2 size={12} /> Delete
+                <Trash width={12} height={12} /> Delete
               </Button>
             </div>
           </div>
@@ -259,41 +272,8 @@ export default function DevicesPage() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <Overline>{label}</Overline>
+      <div className="overline">{label}</div>
       <div className="mt-1 text-[13px] text-text">{children}</div>
-    </div>
-  );
-}
-
-function Drawer({
-  title,
-  children,
-  onClose,
-}: {
-  title: string;
-  children: React.ReactNode;
-  onClose: () => void;
-}) {
-  return (
-    <div className="fixed inset-0 z-40 flex justify-end" role="dialog" aria-modal="true">
-      <button
-        className="absolute inset-0 bg-black/55 backdrop-blur-[2px]"
-        aria-label="Close drawer"
-        onClick={onClose}
-      />
-      <div className="relative flex h-full w-full max-w-[380px] flex-col border-l border-border-strong bg-surface-0 shadow-[0_20px_48px_-8px_rgba(0,0,0,0.7)]">
-        <div className="flex items-center justify-between border-b border-border px-5 py-4">
-          <h2 className="truncate text-[15px] font-semibold text-text">{title}</h2>
-          <button
-            onClick={onClose}
-            className="rounded p-1 text-text-muted transition-colors hover:text-text"
-            aria-label="Close"
-          >
-            <X size={16} />
-          </button>
-        </div>
-        <div className="flex-1 overflow-y-auto p-5">{children}</div>
-      </div>
     </div>
   );
 }
@@ -310,6 +290,7 @@ function DeviceModal({
   onSaved: () => void;
 }) {
   const editing = mode.kind === "edit" ? mode.device : null;
+  const formId = useId();
   const [name, setName] = useState(editing?.name ?? "");
   const [type, setType] = useState<DeviceType>(editing?.type ?? "LIGHT");
   const [location, setLocation] = useState(editing?.location ?? "");
@@ -339,71 +320,48 @@ function DeviceModal({
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <button className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" aria-label="Close" onClick={onClose} />
-      <Card raised className="relative w-full max-w-md shadow-[0_20px_48px_-8px_rgba(0,0,0,0.7)]">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-[15px] font-semibold text-text">
-            {editing ? "Edit device" : "Register new device"}
-          </h2>
-          <button onClick={onClose} className="rounded p-1 text-text-muted hover:text-text" aria-label="Close">
-            <X size={16} />
-          </button>
+    <Dialog
+      title={editing ? "Edit device" : "Register new device"}
+      onClose={onClose}
+      footer={
+        <>
+          <Button type="button" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} variant="primary" size="sm" disabled={busy}>
+            {busy ? "Saving…" : editing ? "Save changes" : "Register device"}
+          </Button>
+        </>
+      }
+    >
+      {err && (
+        <div className="mb-3">
+          <AlertBanner title="Could not save" description={err} onDismiss={() => setErr(null)} />
         </div>
+      )}
 
-        {err && (
-          <div className="mb-3">
-            <AlertBanner title="Could not save" description={err} onDismiss={() => setErr(null)} />
-          </div>
-        )}
-
-        <form onSubmit={submit} className="flex flex-col gap-3.5">
-          <label className="flex flex-col gap-1.5">
-            <Overline>Name</Overline>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Kitchen smart plug"
-              className="h-9 rounded-[var(--radius-sm)] border border-border bg-surface-0 px-3 text-[13px] text-text placeholder:text-text-muted focus:border-accent focus:outline-none"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5">
-            <Overline>Type</Overline>
-            <select
-              value={type}
-              onChange={(e) => setType(e.target.value as DeviceType)}
-              className="h-9 rounded-[var(--radius-sm)] border border-border bg-surface-0 px-3 text-[13px] text-text focus:border-accent focus:outline-none"
-            >
-              {DEVICE_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {DEVICE_META[t].label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1.5">
-            <Overline>Location</Overline>
-            <input
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="Utility pantry"
-              className="h-9 rounded-[var(--radius-sm)] border border-border bg-surface-0 px-3 text-[13px] text-text placeholder:text-text-muted focus:border-accent focus:outline-none"
-            />
-          </label>
-
-          <div className="mt-1 flex justify-end gap-2">
-            <Button type="button" size="sm" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" size="sm" disabled={busy}>
-              {busy ? "Saving…" : editing ? "Save changes" : "Register device"}
-            </Button>
-          </div>
-        </form>
-      </Card>
-    </div>
+      <form id={formId} onSubmit={submit} className="flex flex-col gap-3.5">
+        <Input
+          label="Name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Kitchen smart plug"
+        />
+        <Select label="Type" value={type} onChange={(e) => setType(e.target.value as DeviceType)}>
+          {DEVICE_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {DEVICE_META[t].label}
+            </option>
+          ))}
+        </Select>
+        <Input
+          label="Location"
+          value={location}
+          onChange={(e) => setLocation(e.target.value)}
+          placeholder="Utility pantry"
+        />
+      </form>
+    </Dialog>
   );
 }
 
@@ -421,21 +379,23 @@ function ConfirmDialog({
   onConfirm: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="alertdialog" aria-modal="true">
-      <button className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" aria-label="Cancel" onClick={onCancel} />
-      <Card raised className="relative w-full max-w-sm shadow-[0_20px_48px_-8px_rgba(0,0,0,0.7)]">
-        <h2 className="text-[15px] font-semibold text-text">{title}</h2>
-        <p className="mt-2 text-[12.5px] leading-relaxed text-text-secondary">{description}</p>
-        <div className="mt-5 flex justify-end gap-2">
+    <Dialog
+      title={title}
+      onClose={onCancel}
+      alert
+      footer={
+        <>
           <Button size="sm" onClick={onCancel}>
             Cancel
           </Button>
           <Button size="sm" variant="danger" onClick={onConfirm} disabled={busy}>
             {busy ? "Deleting…" : "Delete device"}
           </Button>
-        </div>
-      </Card>
-    </div>
+        </>
+      }
+    >
+      <p className="text-[12.5px] leading-relaxed text-text-secondary">{description}</p>
+    </Dialog>
   );
 }
 

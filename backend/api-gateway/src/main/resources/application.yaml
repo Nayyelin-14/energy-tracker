@@ -36,6 +36,8 @@ resilience4j:
         base-config: default
       device-service:
         base-config: default
+      alert-service:
+        base-config: default
       usage-service:
         base-config: default
       ingestion-service:

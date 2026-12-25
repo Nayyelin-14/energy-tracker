@@ -20,18 +20,18 @@ import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.MutablePropertySources;
 
 /**
- * Loads the repository root {@code .env} file into the Spring Environment before
+ * Loads the {@code .env} file from {@code backend/} into the Spring Environment before
  * configuration placeholders such as {@code ${GEMINI_API_KEY:}} are resolved, so the
  * service starts with {@code mvn spring-boot:run} without sourcing the file manually.
  *
  * <p>
- * The file is found by walking up from the working directory (repository root and
- * module directory both work), or from the explicit {@code ENERGY_TRACKER_ENV_FILE}
- * override (system property or environment variable); an override that points to a
- * missing file disables loading entirely. The property source is inserted at the
- * lowest precedence, so shell, CI and Docker environment variables always override
- * values from {@code .env}, and a missing file is ignored. Only file paths and
- * variable counts are ever logged, never variable values.
+ * The file is found by walking up from the working directory ({@code backend/} and
+ * {@code backend/insight-service} both work), or from the explicit
+ * {@code ENERGY_TRACKER_ENV_FILE} override (system property or environment variable); an
+ * override that points to a missing file disables loading entirely. The property source
+ * is inserted at the lowest precedence, so shell, CI and Docker environment variables
+ * always override values from {@code .env}, and a missing file is ignored. Only file
+ * paths and variable counts are ever logged, never variable values.
  */
 public class DotEnvEnvironmentPostProcessor implements EnvironmentPostProcessor, Ordered {
 

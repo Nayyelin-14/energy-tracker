@@ -7,3 +7,9 @@ backend/influxdb_data/
 !.env.example
 
 a.md
+
+# Maven flatten plugin (CI-friendly ${revision} versions)
+.flattened-pom.xml
+
+# start-all.sh service logs and pid files
+backend/logs/

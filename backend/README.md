@@ -133,10 +133,10 @@ Configuration lives in each service's `src/main/resources/application.yaml`. Ove
 | `GEMINI_MODEL` / `GROQ_MODEL` | Default model overrides | Insight Service |
 | `REDIS_URL`                  | Upstash Redis (`rediss://`) for the insight cache | Insight Service |
 
-**Insight Service `.env` file:** secrets live in the gitignored `.env` file at the
-repository root (copy `.env.example` and fill in your keys). The service loads it
-automatically at startup — no `source` needed — whether you run it from the
-repository root or from `backend/insight-service`. Real environment variables
+**Insight Service `.env` file:** secrets live in the gitignored `.env` file in
+`backend/` (copy `backend/.env.example` and fill in your keys). The service loads it
+automatically at startup — no `source` needed — whether you run it from `backend/` or
+from `backend/insight-service`. Real environment variables
 (shell, CI, Docker) always override `.env`, and `ENERGY_TRACKER_ENV_FILE` can point
 to an alternative file. Variable values are never logged.
 
@@ -145,17 +145,28 @@ to an alternative file. Variable values are never logged.
 ### Start the services
 
 ```bash
-# User Service → http://localhost:8100
-cd backend/userservice
-./mvnw spring-boot:run
+# Everything: infra (Docker) + all 7 services, in dependency order, with health gates
+cd backend
+./start-all.sh              # add --frontend to also start web-view on :3000
 
-# Activity Service → http://localhost:8101
-cd backend/activityservice
-./mvnw spring-boot:run
+# Stop all services (add --infra to also stop Docker containers)
+./stop-all.sh
+```
 
-# Insight Service → http://localhost:8105 (loads the root .env automatically)
-cd backend/insight-service
-./mvnw spring-boot:run
+Manual start, one per terminal (order matters — user-service runs Flyway first):
+
+```bash
+# 1. Infra
+docker compose up -d
+
+# 2. Services (wait for "Started" before the next)
+cd backend/user-service      && ./mvnw spring-boot:run   # :8100 (Flyway migrations)
+cd backend/device-service    && ./mvnw spring-boot:run   # :8101
+cd backend/alert-service     && ./mvnw spring-boot:run   # :8102
+cd backend/usage-service     && ./mvnw spring-boot:run   # :8103
+cd backend/ingestion-service && ./mvnw spring-boot:run   # :8104 (seeds demo data)
+cd backend/api-gateway       && ./mvnw spring-boot:run   # :9000
+cd backend/insight-service   && ./mvnw spring-boot:run   # :8105 (loads backend/.env automatically)
 ```
 
 ### API examples

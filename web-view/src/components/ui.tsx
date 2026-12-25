@@ -1,7 +1,10 @@
-import { clsx } from "clsx";
-import type { ComponentProps, ReactNode } from "react";
+"use client";
 
-/** Hairline panel with layered-surface treatment (no drop shadows). */
+import { useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
+import { X } from "iconoir-react";
+import { clsx } from "clsx";
+
+/** Hairline card with subtle shadow (no heavy drop shadows). */
 export function Card({
   className,
   raised = false,
@@ -9,11 +12,7 @@ export function Card({
 }: ComponentProps<"div"> & { raised?: boolean }) {
   return (
     <div
-      className={clsx(
-        raised ? "panel-raised" : "panel",
-        "p-5",
-        className,
-      )}
+      className={clsx(raised ? "panel-raised" : "panel", "p-5", className)}
       {...props}
     />
   );
@@ -34,13 +33,13 @@ type Tone = "neutral" | "accent" | "warning" | "critical" | "info";
 
 const TONES: Record<Tone, string> = {
   neutral: "text-text-secondary bg-surface-2 border-border",
-  accent: "text-accent-text bg-accent-soft border-[rgba(16,185,129,0.25)]",
-  warning: "text-warning-text bg-warning-soft border-[rgba(245,158,11,0.28)]",
-  critical: "text-critical-text bg-critical-soft border-[rgba(244,63,94,0.28)]",
-  info: "text-info bg-info-soft border-[rgba(56,189,248,0.25)]",
+  accent: "text-accent-text bg-accent-soft border-accent/25",
+  warning: "text-warning-text bg-warning-soft border-warning/28",
+  critical: "text-critical-text bg-critical-soft border-critical/28",
+  info: "text-info bg-info-soft border-info/25",
 };
 
-/** Status chip — 22px tall, hairline border + tint wash, optional pulse dot. */
+/** Status chip — hairline border + tint wash, optional pulse dot. */
 export function Badge({
   tone = "neutral",
   dot = false,
@@ -55,7 +54,7 @@ export function Badge({
   return (
     <span
       className={clsx(
-        "inline-flex h-[22px] items-center gap-1.5 rounded-[5px] border px-2 font-mono text-[11px] font-medium tabular",
+        "inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2.5 font-mono text-[11px] font-medium tabular",
         TONES[tone],
         className,
       )}
@@ -75,11 +74,11 @@ type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent text-[#06281c] font-semibold hover:bg-[#0ea371] active:translate-y-px",
+    "bg-accent text-accent-on font-semibold hover:bg-accent-hover active:translate-y-px",
   secondary:
-    "bg-surface-2 text-text border border-border hover:border-border-strong hover:bg-surface-3",
+    "bg-surface-0 text-text border border-border-strong hover:bg-surface-2",
   danger:
-    "bg-critical-soft text-critical-text border border-[rgba(244,63,94,0.35)] hover:bg-critical hover:text-[#2a0710]",
+    "bg-critical text-white font-semibold hover:bg-critical/90 active:translate-y-px",
   ghost: "text-text-secondary hover:text-text hover:bg-surface-2",
 };
 
@@ -92,8 +91,8 @@ export function Button({
   return (
     <button
       className={clsx(
-        "inline-flex items-center justify-center gap-2 rounded-[var(--radius-sm)] font-medium transition-colors",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+        "inline-flex items-center justify-center gap-2 rounded-[10px] font-medium transition-colors",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
         "disabled:cursor-not-allowed disabled:opacity-50",
         size === "sm" ? "h-8 px-3 text-[12px]" : "h-9 px-4 text-[13px]",
         BUTTON_VARIANTS[variant],
@@ -101,6 +100,273 @@ export function Button({
       )}
       {...props}
     />
+  );
+}
+
+/** Text input with label support. */
+export function Input({
+  label,
+  className,
+  ...props
+}: ComponentProps<"input"> & { label?: string }) {
+  const id = useId();
+  const input = (
+    <input
+      id={label ? id : undefined}
+      className={clsx("field", className)}
+      {...props}
+    />
+  );
+  if (!label) return input;
+  return (
+    <label className="flex flex-col gap-1.5" htmlFor={id}>
+      <Overline>{label}</Overline>
+      {input}
+    </label>
+  );
+}
+
+/** Native select styled as an instrument control. */
+export function Select({
+  label,
+  className,
+  children,
+  ...props
+}: ComponentProps<"select"> & { label?: string }) {
+  const id = useId();
+  const select = (
+    <select id={label ? id : undefined} className={clsx("field", className)} {...props}>
+      {children}
+    </select>
+  );
+  if (!label) return select;
+  return (
+    <label className="flex flex-col gap-1.5" htmlFor={id}>
+      <Overline>{label}</Overline>
+      {select}
+    </label>
+  );
+}
+
+/** Toggle switch — reflects a boolean; caller owns persistence. */
+export function Switch({
+  checked,
+  onChange,
+  disabled = false,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={clsx(
+        "relative h-6 w-11 shrink-0 rounded-full border transition-colors",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+        "disabled:cursor-not-allowed disabled:opacity-50",
+        checked ? "border-accent bg-accent" : "border-border-strong bg-surface-2",
+      )}
+    >
+      <span
+        className={clsx(
+          "absolute top-[2px] h-[18px] w-[18px] rounded-full bg-white shadow transition-all duration-150",
+          checked ? "left-[24px]" : "left-[2px]",
+        )}
+      />
+    </button>
+  );
+}
+
+/** Modal dialog — Escape + overlay click close, focus restore, scroll lock. */
+export function Dialog({
+  title,
+  children,
+  onClose,
+  footer,
+  width = "max-w-md",
+  alert = false,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+  footer?: ReactNode;
+  width?: string;
+  alert?: boolean;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    openerRef.current = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+    const focusable = panel?.querySelector<HTMLElement>(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+    );
+    focusable?.focus();
+
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (e.key !== "Tab" || !panel) return;
+      const items = [
+        ...panel.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((el) => !el.hasAttribute("disabled"));
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", onKey, true);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.body.style.overflow = prevOverflow;
+      openerRef.current?.focus();
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      className={clsx(
+        "fixed inset-0 z-50 flex items-center justify-center p-4",
+        alert ? "role-alertdialog" : "role-dialog",
+      )}
+      role={alert ? "alertdialog" : "dialog"}
+      aria-modal="true"
+      aria-label={title}
+    >
+      <button
+        className="absolute inset-0 bg-text/45 backdrop-blur-[2px]"
+        aria-label="Close dialog"
+        onClick={onClose}
+        tabIndex={-1}
+      />
+      <div
+        ref={panelRef}
+        className={clsx(
+          "dialog-in panel relative w-full p-5 shadow-[var(--shadow-elevated)]",
+          width,
+        )}
+      >
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="type-section text-text">{title}</h2>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded p-1 text-text-muted transition-colors hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            <X width={16} height={16} />
+          </button>
+        </div>
+        {children}
+        {footer && <div className="mt-5 flex justify-end gap-2">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** Side drawer — detail panels. Same a11y contract as Dialog. */
+export function Drawer({
+  title,
+  children,
+  onClose,
+  width = "max-w-[380px]",
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+  width?: string;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    openerRef.current = document.activeElement as HTMLElement | null;
+    panelRef.current?.querySelector<HTMLElement>("button, [href], input, select")?.focus();
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+      openerRef.current?.focus();
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <button
+        className="absolute inset-0 bg-text/45 backdrop-blur-[2px]"
+        aria-label="Close drawer"
+        onClick={onClose}
+        tabIndex={-1}
+      />
+      <div
+        ref={panelRef}
+        className={clsx(
+          "drawer-in relative flex h-full w-full flex-col border-l border-border bg-surface-0 shadow-[var(--shadow-elevated)]",
+          width,
+        )}
+      >
+        <div className="flex items-center justify-between border-b border-border px-5 py-4">
+          <h2 className="type-section truncate text-text">{title}</h2>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded p-1 text-text-muted transition-colors hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            <X width={16} height={16} />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-5">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Small indeterminate spinner. */
+export function Spinner({ size = 14, className }: { size?: number; className?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden
+      className={clsx("animate-spin", className)}
+    >
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity={0.25} strokeWidth="3" />
+      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+    </svg>
   );
 }
 
@@ -121,16 +387,16 @@ export function EmptyState({
   return (
     <div
       className={clsx(
-        "panel flex flex-col items-center justify-center px-8 py-16 text-center",
+        "panel flex flex-col items-center justify-center px-8 py-14 text-center",
         className,
       )}
     >
       {icon && (
-        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-surface-2 text-text-muted">
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-accent-soft text-accent-text">
           {icon}
         </div>
       )}
-      <h3 className="text-[15px] font-semibold text-text">{title}</h3>
+      <h3 className="type-section text-text">{title}</h3>
       {description && (
         <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-text-secondary">
           {description}
@@ -160,10 +426,10 @@ export function AlertBanner({
     <div
       role="alert"
       className={clsx(
-        "panel-raised flex flex-col gap-3 border-l-4 p-4 sm:flex-row sm:items-center sm:justify-between",
+        "flex flex-col gap-3 rounded-[var(--radius)] border p-4 sm:flex-row sm:items-center sm:justify-between",
         isCritical
-          ? "border-l-critical bg-[rgba(244,63,94,0.06)]"
-          : "border-l-warning bg-[rgba(245,158,11,0.06)]",
+          ? "border-critical/30 bg-critical-soft"
+          : "border-warning/30 bg-warning-soft",
       )}
     >
       <div>
@@ -185,7 +451,7 @@ export function AlertBanner({
           <button
             onClick={onDismiss}
             aria-label="Dismiss"
-            className="rounded p-1 text-text-muted transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+            className="rounded p-1 text-text-muted transition-colors hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
               <path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -217,15 +483,16 @@ export function SegmentedControl<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="inline-flex items-center gap-0.5 rounded-[var(--radius-sm)] bg-surface-0 p-0.5 ring-1 ring-border">
+    <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-2 p-0.5">
       {options.map((opt) => (
         <button
           key={opt.value}
           onClick={() => onChange(opt.value)}
           className={clsx(
-            "rounded-[5px] px-2.5 py-1 text-[11px] font-medium transition-colors",
+            "rounded-full px-3 py-1 text-[11px] font-medium transition-colors",
+            "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
             value === opt.value
-              ? "bg-surface-2 text-text shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]"
+              ? "bg-accent text-accent-on shadow-[var(--shadow-card)]"
               : "text-text-muted hover:text-text-secondary",
           )}
         >

@@ -246,23 +246,24 @@ public class DemoDataSeeder implements CommandLineRunner {
 
         private void deleteExistingReadings(List<Long> deviceIds) {
                 try {
-                        final String deviceFilter = deviceIds.stream()
-                                        .map(id -> String.format("deviceId == \"%s\"", id))
-                                        .collect(java.util.stream.Collectors.joining(" OR "));
+                        // InfluxDB delete predicates only support AND with single "="
+                        // (no "==", no OR, no parentheses), so delete per device.
+                        final java.time.OffsetDateTime start = java.time.OffsetDateTime.ofInstant(
+                                        Instant.EPOCH, java.time.ZoneOffset.UTC);
+                        final java.time.OffsetDateTime stop = java.time.OffsetDateTime.now();
 
-                        // InfluxDB delete predicates support only measurement + tag equality
-                        // (no _field filter). The measurement has a single field, so
-                        // filtering by measurement + deviceId is sufficient.
-                        final String predicate = String.format(
-                                        "_measurement == \"energy-usage\" AND (%s)",
-                                        deviceFilter);
+                        for (Long deviceId : deviceIds) {
+                                final String predicate = String.format(
+                                                "_measurement=\"energy-usage\" AND deviceId=\"%s\"",
+                                                deviceId);
 
-                        influxDBClient.getDeleteApi().delete(
-                                        java.time.OffsetDateTime.ofInstant(Instant.EPOCH, java.time.ZoneOffset.UTC),
-                                        java.time.OffsetDateTime.now(),
-                                        predicate,
-                                        influxBucket,
-                                        influxOrg);
+                                influxDBClient.getDeleteApi().delete(
+                                                start,
+                                                stop,
+                                                predicate,
+                                                influxBucket,
+                                                influxOrg);
+                        }
                         log.info("Cleared existing InfluxDB readings for demo devices");
                 } catch (Exception e) {
                         log.warn("Could not clear existing InfluxDB readings (may be first seed): {}",

@@ -14,32 +14,83 @@ import type { UsageSeriesDto } from "@/lib/types";
 import { kwh } from "@/lib/format";
 
 export interface ChartPoint {
+  /** Axis label (local time). */
   label: string;
-  total: number;
+  /** Bucket start, epoch ms. */
+  time: number;
+  /** Sum across devices for this bucket, or null when no device reported. */
+  total: number | null;
 }
 
-/** Flatten per-device series into per-bucket totals with relative time labels. */
+/**
+ * Flatten per-device series into per-bucket totals.
+ *
+ * Buckets are keyed by the timestamps the usage service emits, so devices with
+ * different spans align correctly. A bucket where no device reported a reading
+ * is kept as `total: null` — the chart draws a gap instead of a fake zero.
+ * Falls back to index alignment only if a payload carries no timestamps.
+ */
 export function seriesToChart(series: UsageSeriesDto): ChartPoint[] {
-  if (!series.devices.length) return [];
-  const length = Math.max(...series.devices.map((d) => d.points.length), 0);
+  const deviceSeries = series.devices ?? [];
+  if (!deviceSeries.length) return [];
+
+  const hourly = series.interval !== "day";
+  const fmtLabel = (t: number) => {
+    const d = new Date(t);
+    return hourly
+      ? d.toLocaleTimeString("en-US", { hour: "2-digit", hour12: false })
+      : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  };
+
+  const hasTimes = deviceSeries.some((d) => (d.points ?? []).some((p) => p.time));
+
+  if (!hasTimes) {
+    // Legacy/positional fallback: align by index from the end.
+    const length = Math.max(...deviceSeries.map((d) => d.points?.length ?? 0), 0);
+    const points: ChartPoint[] = [];
+    for (let i = 0; i < length; i++) {
+      const total = deviceSeries.reduce(
+        (sum, d) => sum + (d.points?.[i]?.energyConsumed ?? 0),
+        0,
+      );
+      points.push({ label: `#${i + 1}`, time: 0, total: Math.round(total * 100) / 100 });
+    }
+    return points;
+  }
+
+  // Union of bucket timestamps → summed total.
+  const buckets = new Map<number, number>();
+  for (const d of deviceSeries) {
+    for (const p of d.points ?? []) {
+      if (!p.time) continue;
+      const t = Date.parse(p.time);
+      if (!Number.isFinite(t)) continue;
+      buckets.set(t, (buckets.get(t) ?? 0) + (p.energyConsumed ?? 0));
+    }
+  }
+
+  const times = [...buckets.keys()].sort((a, b) => a - b);
+  if (!times.length) return [];
+
+  // Fill the whole min→max grid at the bucket step so empty buckets render
+  // as visible gaps (total: null) rather than being silently skipped — a
+  // category axis would otherwise draw a straight line across the hole.
+  const step = hourly ? 3_600_000 : 86_400_000;
   const points: ChartPoint[] = [];
-  for (let i = 0; i < length; i++) {
-    const total = series.devices.reduce(
-      (sum, d) => sum + (d.points[i]?.energyConsumed ?? 0),
-      0,
-    );
-    const back = length - 1 - i;
-    const label =
-      series.interval === "hour"
-        ? back === 0
-          ? "now"
-          : `−${back}h`
-        : back === 0
-          ? "today"
-          : `−${back}d`;
-    points.push({ label, total: Math.round(total * 100) / 100 });
+  for (let t = times[0]; t <= times[times.length - 1]; t += step) {
+    const value = buckets.get(t);
+    points.push({
+      label: fmtLabel(t),
+      time: t,
+      total: value === undefined ? null : Math.round(value * 100) / 100,
+    });
   }
   return points;
+}
+
+/** True when the series contains at least one timestamped bucket. */
+export function hasGaps(data: ChartPoint[]): boolean {
+  return data.some((p) => p.total === null);
 }
 
 interface TooltipProps {
@@ -51,6 +102,7 @@ interface TooltipProps {
 function ChartTooltip({ active, payload, threshold }: TooltipProps) {
   if (!active || !payload?.length || !payload[0]?.payload) return null;
   const point = payload[0].payload as ChartPoint;
+  if (point.total === null) return null;
   const over = point.total > threshold;
   return (
     <div className="panel-raised px-3 py-2 text-[12px]">
@@ -59,7 +111,9 @@ function ChartTooltip({ active, payload, threshold }: TooltipProps) {
       </div>
       <div
         className={
-          over ? "mt-1 font-mono font-semibold text-critical-text" : "mt-1 font-mono font-semibold text-text"
+          over
+            ? "mt-1 font-mono font-semibold text-critical-text"
+            : "mt-1 font-mono font-semibold text-text"
         }
       >
         {kwh(point.total, 2)} kWh
@@ -86,40 +140,40 @@ export function UsageChart({
         <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
           <defs>
             <linearGradient id="usageFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#10b981" stopOpacity={0.22} />
-              <stop offset="100%" stopColor="#10b981" stopOpacity={0} />
+              <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.22} />
+              <stop offset="100%" stopColor="var(--accent)" stopOpacity={0} />
             </linearGradient>
           </defs>
-          <CartesianGrid stroke="#262b34" strokeDasharray="3 4" vertical={false} />
+          <CartesianGrid stroke="var(--border)" strokeDasharray="3 4" vertical={false} />
           <XAxis
             dataKey="label"
             interval={interval - 1}
-            tick={{ fill: "#6d7585", fontSize: 10, fontFamily: "JetBrains Mono" }}
+            tick={{ fill: "var(--text-muted)", fontSize: 10, fontFamily: "var(--font-plex-mono)" }}
             tickLine={false}
-            axisLine={{ stroke: "#262b34" }}
+            axisLine={{ stroke: "var(--border)" }}
           />
           <YAxis
-            tick={{ fill: "#6d7585", fontSize: 10, fontFamily: "JetBrains Mono" }}
+            tick={{ fill: "var(--text-muted)", fontSize: 10, fontFamily: "var(--font-plex-mono)" }}
             tickLine={false}
             axisLine={false}
             width={44}
           />
           <Tooltip
             content={<ChartTooltip threshold={threshold} />}
-            cursor={{ stroke: "#333945", strokeWidth: 1 }}
+            cursor={{ stroke: "var(--border-strong)", strokeWidth: 1 }}
           />
           {threshold > 0 && (
             <ReferenceLine
               y={threshold}
-              stroke="#f59e0b"
+              stroke="var(--warning)"
               strokeDasharray="6 4"
               strokeWidth={1.25}
               label={{
                 value: `Limit ${kwh(threshold, 2)} kWh`,
                 position: "insideTopLeft",
-                fill: "#fbbf24",
+                fill: "var(--warning-text)",
                 fontSize: 10,
-                fontFamily: "JetBrains Mono",
+                fontFamily: "var(--font-plex-mono)",
                 offset: 8,
               }}
             />
@@ -127,11 +181,12 @@ export function UsageChart({
           <Area
             type="monotone"
             dataKey="total"
-            stroke="#10b981"
+            stroke="var(--accent)"
             strokeWidth={1.75}
             fill="url(#usageFill)"
             dot={false}
-            activeDot={{ r: 3, fill: "#10b981", stroke: "#0e1013", strokeWidth: 2 }}
+            connectNulls={false}
+            activeDot={{ r: 3, fill: "var(--accent)", stroke: "var(--bg)", strokeWidth: 2 }}
           />
         </AreaChart>
       </ResponsiveContainer>

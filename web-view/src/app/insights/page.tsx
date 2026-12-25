@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, Cpu, Lightbulb, Sparkles, WifiOff } from "lucide-react";
+import { Cpu, MagicWand, WifiOff } from "iconoir-react";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import {
@@ -10,8 +10,8 @@ import {
   Button,
   Card,
   EmptyState,
-  Overline,
   SegmentedControl,
+  Select,
   Skeleton,
 } from "@/components/ui";
 import {
@@ -71,6 +71,13 @@ export default function InsightsPage() {
           userId,
           (chunk) => setStreamText((prev) => prev + chunk),
           opts,
+          (streamErr) => {
+            setRunError(
+              streamErr instanceof Error
+                ? `Stream interrupted: ${streamErr.message}`
+                : "The insight stream was interrupted before it finished.",
+            );
+          },
         );
         setStreaming(false);
       } else if (mode === "tips") {
@@ -99,7 +106,7 @@ export default function InsightsPage() {
       <>
         <PageHeader title="Insights" description="AI-assisted analysis of your telemetry" />
         <EmptyState
-          icon={<WifiOff size={22} />}
+          icon={<WifiOff width={22} height={22} />}
           title={status === "missing" ? "Demo session not initialized" : "API gateway unreachable"}
           description={error ?? "Start the backend stack, then retry."}
           actions={<Button variant="primary" onClick={() => void refresh()}>Retry</Button>}
@@ -109,16 +116,17 @@ export default function InsightsPage() {
   }
 
   const activeProvider =
-    catalog?.providers.find((p) => p.name === effectiveProvider) ?? catalog?.providers[0];
+    catalog?.providers.find((p) => p.id === effectiveProvider) ?? catalog?.providers[0];
 
   return (
     <>
       <PageHeader
-        title="Insights"
+        overline="Insights"
+        title="AI analysis"
         description="LLM-assisted saving tips and consumption overviews"
         actions={
           <Badge tone="info">
-            <Cpu size={11} /> {catalog?.defaultProvider ?? "provider"} · default
+            <Cpu width={11} height={11} /> {catalog?.defaultProvider ?? "provider"} · default
           </Badge>
         }
       />
@@ -126,13 +134,13 @@ export default function InsightsPage() {
       {/* Synthesis parameters */}
       <Card className="mb-5">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-[14px] font-semibold text-text">Synthesis parameters</h2>
+          <h2 className="type-section text-text">Synthesis parameters</h2>
           {providers.loading && <Skeleton className="h-4 w-24" />}
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
-            <Overline>Output</Overline>
+            <div className="overline">Output</div>
             <div className="mt-1.5">
               <SegmentedControl
                 value={mode}
@@ -145,46 +153,41 @@ export default function InsightsPage() {
             </div>
           </div>
 
-          <label className="flex flex-col gap-1.5">
-            <Overline>Provider</Overline>
-            <select
-              value={effectiveProvider}
-              onChange={(e) => {
-                setProvider(e.target.value);
-                setModel("");
-              }}
-              className="h-9 rounded-[var(--radius-sm)] border border-border bg-surface-0 px-3 text-[13px] text-text focus:border-accent focus:outline-none"
-            >
-              {(catalog?.providers ?? []).map((p) => (
-                <option key={p.name} value={p.name} disabled={!p.available}>
-                  {p.name}
-                  {!p.available ? " (unavailable)" : ""}
-                </option>
-              ))}
-              {!catalog?.providers.length && <option value="">loading…</option>}
-            </select>
-          </label>
+          <Select
+            label="Provider"
+            value={effectiveProvider}
+            onChange={(e) => {
+              const next = e.target.value;
+              setProvider(next);
+              const entry = catalog?.providers.find((p) => p.id === next);
+              setModel(entry?.models[0]?.id ?? "");
+            }}
+          >
+            {(catalog?.providers ?? []).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.displayName}
+              </option>
+            ))}
+            {!catalog?.providers.length && <option value="">loading…</option>}
+          </Select>
 
-          <label className="flex flex-col gap-1.5">
-            <Overline>Model</Overline>
-            <select
-              value={effectiveModel}
-              onChange={(e) => setModel(e.target.value)}
-              className="h-9 rounded-[var(--radius-sm)] border border-border bg-surface-0 px-3 text-[13px] text-text focus:border-accent focus:outline-none"
-            >
-              {(activeProvider?.models ?? []).map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-              {!activeProvider?.models.length && <option value="">default</option>}
-            </select>
-          </label>
+          <Select
+            label="Model"
+            value={effectiveModel}
+            onChange={(e) => setModel(e.target.value)}
+          >
+            {(activeProvider?.models ?? []).map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.displayName}
+              </option>
+            ))}
+            {!activeProvider?.models.length && <option value="">default</option>}
+          </Select>
         </div>
 
         <div className="mt-4 flex flex-wrap items-end justify-between gap-3 border-t border-border pt-4">
           <div>
-            <Overline>Analysis window</Overline>
+            <div className="overline">Analysis window</div>
             <div className="mt-1.5">
               <SegmentedControl
                 value={String(days)}
@@ -204,7 +207,7 @@ export default function InsightsPage() {
               onClick={() => void runGenerate(mode === "tips")}
               title={mode === "tips" ? "Stream tokens as they arrive" : undefined}
             >
-              <Sparkles size={13} />
+              <MagicWand width={13} height={13} />
               {busy
                 ? streaming
                   ? "Streaming…"
@@ -253,12 +256,7 @@ export default function InsightsPage() {
         <Card>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              {mode === "tips" ? (
-                <Lightbulb size={15} className="text-warning-text" />
-              ) : (
-                <BookOpen size={15} className="text-info" />
-              )}
-              <h2 className="text-[14px] font-semibold text-text">
+              <h2 className="type-section text-text">
                 {mode === "tips" ? "Saving tips" : "Consumption overview"}
               </h2>
               {streaming && <Badge tone="accent" dot>streaming</Badge>}
@@ -301,7 +299,7 @@ export default function InsightsPage() {
 
       {!busy && !result && !streamText && !runError && (
         <EmptyState
-          icon={<Sparkles size={22} />}
+          icon={<MagicWand width={22} height={22} />}
           title="No insight generated yet"
           description="Pick a provider and window above, then generate. Tips stream token-by-token over SSE; the overview is a single JSON response."
         />

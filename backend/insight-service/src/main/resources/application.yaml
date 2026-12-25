@@ -31,7 +31,7 @@ spring:
 
   data:
     redis:
-      # Upstash connection from the root .env (rediss:// with auth in the URL).
+      # Upstash connection from backend/.env (rediss:// with auth in the URL).
       # Falls back to a local Redis so the service still boots when unset;
       # cache misses then degrade gracefully instead of failing requests.
       url: ${REDIS_URL:redis://localhost:6379}
@@ -46,8 +46,8 @@ server:
 usage:
   service:
     url: ${USAGE_SERVICE_URL:http://localhost:8103/api/v1/usage}
-    connect-timeout-ms: 1200
-    read-timeout-ms: 1200
+    connect-timeout-ms: 2000
+    read-timeout-ms: 5000
 
 insight:
   # Full-lifecycle server deadline. Client-side AI HTTP timeouts are derived

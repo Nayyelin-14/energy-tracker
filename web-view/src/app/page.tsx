@@ -1,17 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Calendar, Database, Refresh, WarningTriangle, WifiOff } from "iconoir-react";
 import {
-  AlertTriangle,
-  ArrowRight,
-  Database,
-  FlaskConical,
-  Gauge,
-  Sparkles,
-  TrendingUp,
-  WifiOff,
-} from "lucide-react";
+  Area,
+  AreaChart,
+  ResponsiveContainer,
+} from "recharts";
 import { useSession } from "@/components/session";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -20,41 +16,38 @@ import {
   Button,
   Card,
   EmptyState,
-  Overline,
   SegmentedControl,
   Skeleton,
+  Switch,
 } from "@/components/ui";
-import { UsageChart, seriesToChart } from "@/components/dashboard/usage-chart";
-import { getAlerts, getCoverage, getDevicesByUser, getUsage, getUsageSeries } from "@/lib/api";
+import { UsageChart, seriesToChart, hasGaps } from "@/components/dashboard/usage-chart";
+import {
+  getAlerts,
+  getCoverage,
+  getDevicesByUser,
+  getUsage,
+  getUsageSeries,
+  updateUser,
+} from "@/lib/api";
 import { useAsync } from "@/lib/use-async";
 import { deviceMeta } from "@/lib/device-meta";
 import { compactDateTime, isWithinLastDays, kwh, percent, relativeTime } from "@/lib/format";
-import type { AlertDto, DeviceDto } from "@/lib/types";
+import type { AlertDto } from "@/lib/types";
 
 export default function OverviewPage() {
-  const { user, status, error, refresh } = useSession();
+  const { user, status, error, refresh, patchUser } = useSession();
   const [interval, setInterval] = useState<"hour" | "day">("hour");
   const userId = user?.userId;
 
-  const devices = useAsync<DeviceDto[]>(
-    () => getDevicesByUser(userId!),
-    [userId],
-    { enabled: userId != null },
-  );
-  const usage = useAsync(() => getUsage(userId!, 7), [userId], {
+  const devices = useAsync(() => getDevicesByUser(userId!), [userId], {
     enabled: userId != null,
   });
-  const series = useAsync(
-    () => getUsageSeries(userId!, interval === "hour" ? 7 : 7, interval),
-    [userId, interval],
-    { enabled: userId != null },
-  );
-  const coverage = useAsync(() => getCoverage(userId!), [userId], {
+  const usage = useAsync(() => getUsage(userId!, 7), [userId], { enabled: userId != null });
+  const series = useAsync(() => getUsageSeries(userId!, 7, interval), [userId, interval], {
     enabled: userId != null,
   });
-  const alerts = useAsync(() => getAlerts(userId!, 50), [userId], {
-    enabled: userId != null,
-  });
+  const coverage = useAsync(() => getCoverage(userId!), [userId], { enabled: userId != null });
+  const alerts = useAsync(() => getAlerts(userId!, 50), [userId], { enabled: userId != null });
 
   if (status === "loading") return <DashboardSkeleton />;
 
@@ -63,13 +56,17 @@ export default function OverviewPage() {
       <>
         <PageHeader title="Overview" description="House-wide consumption at a glance" />
         <EmptyState
-          icon={<WifiOff size={22} />}
+          icon={<WifiOff width={22} height={22} />}
           title="API gateway unreachable"
           description={
             error ??
             "The Next.js proxy forwards /backend to the Spring gateway on port 9000. Start the backend stack, then retry."
           }
-          actions={<Button variant="primary" onClick={() => void refresh()}>Retry connection</Button>}
+          actions={
+            <Button variant="primary" onClick={() => void refresh()}>
+              Retry connection
+            </Button>
+          }
         />
       </>
     );
@@ -80,421 +77,602 @@ export default function OverviewPage() {
       <>
         <PageHeader title="Overview" description="House-wide consumption at a glance" />
         <EmptyState
-          icon={<Database size={22} />}
+          icon={<Database width={22} height={22} />}
           title="Demo session not initialized"
           description={
             error ??
             "GET /api/v1/user/demo returned 404. Seed the user-service database or provision a demo user to continue."
           }
-          actions={<Button variant="primary" onClick={() => void refresh()}>Re-check session</Button>}
+          actions={
+            <Button variant="primary" onClick={() => void refresh()}>
+              Re-check session
+            </Button>
+          }
         />
       </>
     );
   }
 
   const chartData = series.data ? seriesToChart(series.data) : [];
-  const totalKwh = usage.data?.devices.reduce((s, d) => s + d.energyConsumed, 0) ?? 0;
+  const sparkValues = chartData.filter((p) => p.total !== null).map((p) => p.total as number);
+  const totalKwh = (usage.data?.devices ?? []).reduce((s, d) => s + d.energyConsumed, 0);
+  const avgPerDay = totalKwh / 7;
   const threshold = user.energyAlertingThreshold ?? 0;
   const recentAlerts = alerts.data ?? [];
-  const alert7d = recentAlerts.filter((a) => isWithinLastDays(a.createdAt, 7));
-  const violations7d = alert7d.length;
+  const violations7d = recentAlerts.filter((a) => isWithinLastDays(a.createdAt, 7)).length;
   const deviceList = [...(usage.data?.devices ?? [])].sort(
     (a, b) => b.energyConsumed - a.energyConsumed,
   );
   const maxEnergy = deviceList[0]?.energyConsumed || 1;
+  const registryCount = devices.data?.length ?? 0;
   const cov = coverage.data;
+  const failedPanels = [
+    usage.error && "usage",
+    series.error && "telemetry",
+    alerts.error && "alerts",
+    devices.error && "devices",
+    coverage.error && "coverage",
+  ].filter(Boolean) as string[];
+
+  const reloadAll = () => {
+    void devices.reload();
+    void usage.reload();
+    void series.reload();
+    void alerts.reload();
+    void coverage.reload();
+  };
+
+  async function toggleAlerting(next: boolean) {
+    try {
+      const updated = await updateUser(userId!, { alerting: next });
+      patchUser(updated);
+    } catch {
+      // keep prior state; the badge/toggle simply reflects the last known value
+    }
+  }
 
   return (
     <>
       <PageHeader
-        title="Overview"
-        description={`Rolling 7-day window for ${user.name || user.email}`}
+        overline="Overview"
+        title="Energy consumption"
+        description="Track your energy usage, monitor thresholds, and keep your home running efficiently."
         actions={
           <>
-            <Badge tone={user.alerting ? "warning" : "neutral"} dot={user.alerting}>
-              {user.alerting ? "Alerting armed" : "Alerting muted"}
-            </Badge>
-            <Button size="sm" onClick={() => { void devices.reload(); void usage.reload(); void series.reload(); void alerts.reload(); void coverage.reload(); }}>
-              Refresh
+            <span className="inline-flex items-center gap-2 rounded-[10px] border border-border bg-surface-0 px-3 py-1.5 text-[12px] font-medium text-text-secondary">
+              <Calendar width={13} height={13} className="text-text-muted" />
+              Last 7 days
+            </span>
+            <Button size="sm" onClick={reloadAll}>
+              <Refresh width={13} height={13} /> Refresh
             </Button>
           </>
         }
       />
 
-      {(series.error || usage.error || alerts.error) && (
+      {failedPanels.length > 0 && (
         <div className="mb-4">
           <AlertBanner
             tone="warning"
-            title="Some panels failed to load"
-            description="Partial data shown below — device registry and alerts may be out of sync."
+            title={`Partial data — ${failedPanels.length} panel${failedPanels.length > 1 ? "s" : ""} failed to load`}
+            description={`Failed: ${failedPanels.join(", ")}. Other values are live.`}
             action={
-              <Button size="sm" onClick={() => { void series.reload(); void usage.reload(); void alerts.reload(); }}>
-                Retry
+              <Button size="sm" onClick={reloadAll}>
+                Retry all
               </Button>
             }
           />
         </div>
       )}
 
-      {/* KPI tiles */}
+      {/* KPI row */}
       <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile
-          label="Monitored devices"
-          value={devices.loading ? null : String(devices.data?.length ?? 0)}
-          unit="nodes"
-          hint={typeBreakdown(devices.data ?? [])}
-          icon={<Gauge size={14} />}
-        />
-        <StatTile
-          label="7-day consumption"
+        <KpiCard
+          label="Total consumption"
           value={usage.loading ? null : kwh(totalKwh)}
           unit="kWh"
-          hint="Aggregated across all devices"
-          tone="accent"
-          icon={<TrendingUp size={14} />}
+          sub={
+            usage.error
+              ? usage.error.status === 0
+                ? "Usage service unreachable"
+                : `Error ${usage.error.status}`
+              : `Across ${deviceList.length} device${deviceList.length === 1 ? "" : "s"} · 7d`
+          }
+          subTone={usage.error ? "critical" : undefined}
+          onRetry={usage.error ? () => void usage.reload() : undefined}
+          spark={sparkValues}
         />
-        <StatTile
-          label="Alert threshold"
-          value={kwh(threshold, 2)}
-          unit="kWh / bucket"
-          hint="System-wide ceiling"
-          tone="warning"
+        <KpiCard
+          label="Monitored devices"
+          value={devices.loading ? null : String(registryCount)}
+          unit=""
+          sub={
+            devices.error
+              ? "Registry unreachable"
+              : registryCount === 0
+                ? "No hardware registered"
+                : "active devices"
+          }
+          subTone={devices.error ? "critical" : undefined}
+          onRetry={devices.error ? () => void devices.reload() : undefined}
         />
-        <StatTile
-          label="Alerts · last 7 days"
-          value={alerts.loading ? null : String(violations7d)}
-          unit="events"
-          hint="Threshold violations & notices"
-          tone={violations7d > 0 ? "critical" : "neutral"}
-          icon={<AlertTriangle size={14} />}
+        <KpiCard
+          label="Threshold status"
+          value={user.alerting ? "Armed" : "Muted"}
+          unit=""
+          valueText
+          sub="System-wide monitoring"
+          right={
+            <Switch
+              checked={user.alerting}
+              onChange={(v) => void toggleAlerting(v)}
+              disabled={Boolean(usage.loading)}
+              label="Toggle threshold alerting"
+            />
+          }
+        />
+        <KpiCard
+          label="Avg. per day"
+          value={usage.loading ? null : kwh(avgPerDay)}
+          unit="kWh"
+          sub="Mean over the 7-day window"
         />
       </div>
 
-      {/* Main chart */}
-      <Card className="mb-5">
-        <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-[15px] font-semibold text-text">Consumption telemetry</h2>
-              <Badge tone="accent" dot>
-                live
-              </Badge>
-            </div>
-            <p className="mt-0.5 text-[12px] text-text-secondary">
-              Sum of all device energy readings per time bucket · non-interpolated
-            </p>
-          </div>
-          <SegmentedControl
-            value={interval}
-            onChange={setInterval}
-            options={[
-              { value: "hour", label: "Hourly · 7d" },
-              { value: "day", label: "Daily" },
-            ]}
-          />
-        </div>
-
-        {series.loading ? (
-          <Skeleton className="h-72 w-full" />
-        ) : chartData.length === 0 ? (
-          <EmptyState
-            title="No telemetry in this window"
-            description="Dispatch synthetic readings from the Simulation page or wait for live device data."
-            actions={
-              <Link href="/simulation">
-                <Button variant="primary" size="sm">
-                  Open simulation
-                </Button>
-              </Link>
-            }
-            className="border-0"
-          />
-        ) : (
-          <UsageChart data={chartData} threshold={threshold} />
-        )}
-
-        {cov && (
-          <div className="mt-4 flex flex-col gap-1 rounded-[var(--radius)] bg-surface-1 px-3.5 py-2.5 text-[11px] text-text-secondary sm:flex-row sm:items-center sm:justify-between">
-            <span>
-              Coverage:{" "}
-              <span className="font-mono font-medium text-accent-text">
-                {cov.daysWithData} of {cov.maxDays} days
-              </span>{" "}
-              ({percent(cov.maxDays ? (cov.daysWithData / cov.maxDays) * 100 : 0)})
-              {cov.devicesWithNoData.length > 0 && (
-                <> · {cov.devicesWithNoData.length} device(s) silent</>
-              )}
-            </span>
-            <span className="font-mono text-[10px] text-text-muted">
-              {cov.firstDataDay ?? "—"} → {cov.lastDataDay ?? "—"}
-            </span>
-          </div>
-        )}
-      </Card>
-
-      {/* Two-column: breakdown + alerts */}
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-        <Card className="lg:col-span-7">
-          <div className="mb-4 flex items-center justify-between">
+      {/* Chart + right column */}
+      <div className="mb-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        {/* Consumption trend */}
+        <Card className="lg:col-span-8">
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <h2 className="text-[15px] font-semibold text-text">Energy by device</h2>
-              <p className="mt-0.5 text-[12px] text-text-secondary">
-                Ranked over the rolling 7-day interval
+              <h2 className="type-section tracking-tight text-text">Consumption trend</h2>
+              <p className="mt-1 text-[12px] text-text-secondary">
+                Total energy consumption (all devices) · real values, not interpolated
               </p>
             </div>
-            <span className="font-mono text-[11px] text-text-muted">
-              {deviceList.length} channels
-            </span>
+            <SegmentedControl
+              value={interval}
+              onChange={setInterval}
+              options={[
+                { value: "hour", label: "Hourly" },
+                { value: "day", label: "Daily" },
+              ]}
+            />
           </div>
 
-          {usage.loading ? (
-            <div className="flex flex-col gap-2.5">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-[72px] w-full" />
-              ))}
+          {series.loading ? (
+            <Skeleton className="h-80 w-full" />
+          ) : series.error ? (
+            <InlineFetchError
+              message={
+                series.error.status === 0
+                  ? "Usage service unreachable — cannot load telemetry."
+                  : `Telemetry request failed (${series.error.status}).`
+              }
+              onRetry={() => void series.reload()}
+            />
+          ) : chartData.length === 0 ? (
+            <EmptyState
+              title={registryCount === 0 ? "No devices registered" : "No telemetry yet"}
+              description={
+                registryCount === 0
+                  ? "Register a device, then dispatch readings from the Simulation page to populate this chart."
+                  : "Devices are registered but no readings exist for this interval yet. Dispatch synthetic readings to populate it."
+              }
+              actions={
+                <>
+                  {registryCount === 0 && (
+                    <Link href="/devices">
+                      <Button size="sm">Manage devices</Button>
+                    </Link>
+                  )}
+                  <Link href="/simulation">
+                    <Button variant="primary" size="sm">
+                      Open simulation
+                    </Button>
+                  </Link>
+                </>
+              }
+              className="border-0"
+            />
+          ) : (
+            <>
+              <UsageChart data={chartData} threshold={threshold} />
+              {hasGaps(chartData) && (
+                <p className="mt-2 text-[11px] text-text-muted">
+                  Gaps mark time buckets with no readings (not zero consumption).
+                </p>
+              )}
+            </>
+          )}
+
+          <div className="mt-4 flex flex-col gap-2 rounded-[var(--radius)] border border-border bg-surface-1 px-3.5 py-3 text-[11px] text-text-secondary sm:flex-row sm:items-center sm:justify-between">
+            <span className="flex items-center gap-2">
+              <svg width="18" height="12" viewBox="0 0 18 12" aria-hidden>
+                <line x1="0" y1="6" x2="18" y2="6" stroke="var(--critical)" strokeWidth="1.5" strokeDasharray="4 3" />
+              </svg>
+              Threshold {kwh(threshold, 2)} kWh/bucket — buckets above the line raise a violation.
+            </span>
+            {cov && (
+              <span className="font-mono text-[10px] text-text-muted">
+                Coverage {cov.daysWithData}/{cov.maxDays} days
+                {cov.devicesWithNoData.length > 0 && ` · ${cov.devicesWithNoData.length} silent`}
+              </span>
+            )}
+          </div>
+        </Card>
+
+        {/* Right column */}
+        <div className="flex flex-col gap-5 lg:col-span-4">
+          {/* Energy by device */}
+          <Card>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="type-section tracking-tight text-text">Energy by device</h2>
+              <Link
+                href="/devices"
+                className="text-[12px] font-medium text-accent-text hover:text-accent"
+              >
+                View all
+              </Link>
             </div>
+            {usage.loading ? (
+              <div className="flex flex-col gap-3">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <Skeleton key={i} className="h-12 w-full" />
+                ))}
+              </div>
+            ) : usage.error ? (
+              <InlineFetchError
+                message={usage.error.status === 0 ? "Usage service unreachable." : `Error ${usage.error.status}.`}
+                onRetry={() => void usage.reload()}
+              />
+            ) : deviceList.length === 0 ? (
+              <p className="py-6 text-center text-[12px] text-text-muted">No device usage yet.</p>
+            ) : (
+              <ul className="flex flex-col gap-3.5">
+                {deviceList.slice(0, 4).map((d) => {
+                  const meta = deviceMeta(d.type);
+                  const Icon = meta.icon;
+                  const share = totalKwh > 0 ? (d.energyConsumed / totalKwh) * 100 : 0;
+                  return (
+                    <li key={`${d.deviceId ?? d.name}-${d.name}`}>
+                      <div className="flex items-center gap-3">
+                        <span
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${meta.tint}`}
+                        >
+                          <Icon width={15} height={15} />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="truncate text-[13px] font-medium text-text">
+                              {d.name}
+                            </span>
+                            <span className="shrink-0 font-mono text-[12px] font-semibold tabular text-text">
+                              {kwh(d.energyConsumed)}{" "}
+                              <span className="font-normal text-text-muted">kWh</span>
+                            </span>
+                          </div>
+                          <div className="mt-1.5 flex items-center gap-2">
+                            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
+                              <div
+                                className="h-full rounded-full bg-accent"
+                                style={{ width: `${Math.max(3, (d.energyConsumed / maxEnergy) * 100)}%` }}
+                              />
+                            </div>
+                            <span className="shrink-0 font-mono text-[10px] tabular text-text-muted">
+                              {percent(share)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+
+          {/* Threshold & alerts */}
+          <Card>
+            <div className="mb-3">
+              <h2 className="type-section tracking-tight text-text">Threshold &amp; alerts</h2>
+            </div>
+            <div className="text-[11px] text-text-muted">Current limit</div>
+            <div className="mt-1 font-mono text-[24px] font-semibold tabular tracking-tight text-text">
+              {kwh(threshold, 1)}{" "}
+              <span className="text-[12px] font-normal text-text-muted">kWh / bucket</span>
+            </div>
+            <div className="mt-4 flex items-center justify-between border-t border-border pt-3.5">
+              <div>
+                <div className="text-[12px] font-medium text-text">Edge-triggered alerting</div>
+                <div className="text-[11px] text-text-muted">
+                  {user.alerting ? "Enabled" : "Disabled"} · fires once per crossing
+                </div>
+              </div>
+              <Switch
+                checked={user.alerting}
+                onChange={(v) => void toggleAlerting(v)}
+                label="Toggle edge-triggered alerting"
+              />
+            </div>
+          </Card>
+        </div>
+      </div>
+
+      {/* Recent devices + incidents */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        {/* Recent devices table */}
+        <Card className="lg:col-span-8">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="type-section tracking-tight text-text">Recent devices</h2>
+            <Link
+              href="/devices"
+              className="text-[12px] font-medium text-accent-text hover:text-accent"
+            >
+              View all
+            </Link>
+          </div>
+          {usage.loading ? (
+            <Skeleton className="h-40 w-full" />
+          ) : usage.error ? (
+            <InlineFetchError
+              message={usage.error.status === 0 ? "Usage service unreachable." : `Error ${usage.error.status}.`}
+              onRetry={() => void usage.reload()}
+            />
           ) : deviceList.length === 0 ? (
             <EmptyState
-              title="No device usage yet"
-              description="Register devices and push telemetry to see the breakdown."
+              title="No devices yet"
+              description="Devices you register will appear here with their 7-day usage."
               actions={
                 <Link href="/devices">
                   <Button size="sm">Manage devices</Button>
                 </Link>
               }
-              className="border-0 py-10"
+              className="border-0 py-8"
             />
           ) : (
-            <ul className="flex flex-col gap-2">
-              {deviceList.map((d) => {
-                const meta = deviceMeta(d.type);
-                const Icon = meta.icon;
-                const share = totalKwh > 0 ? (d.energyConsumed / totalKwh) * 100 : 0;
-                return (
-                  <li
-                    key={`${d.name}-${d.location}`}
-                    className="rounded-[var(--radius)] bg-surface-1 p-3.5 transition-colors hover:bg-surface-2"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span
-                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border ${meta.tint}`}
-                        >
-                          <Icon size={14} />
-                        </span>
-                        <div className="min-w-0">
-                          <div className="truncate text-[13px] font-medium text-text">
-                            {d.name}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-border">
+                    {["Device", "Type", "Location", "7D usage", "Share"].map((h, i) => (
+                      <th
+                        key={h}
+                        className={`overline pb-2 ${i >= 3 ? "text-right" : ""}`}
+                      >
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {deviceList.map((d) => {
+                    const meta = deviceMeta(d.type);
+                    const Icon = meta.icon;
+                    const share = totalKwh > 0 ? (d.energyConsumed / totalKwh) * 100 : 0;
+                    return (
+                      <tr
+                        key={`${d.deviceId ?? d.name}-${d.name}`}
+                        className="border-b border-border last:border-b-0"
+                      >
+                        <td className="py-2.5">
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${meta.tint}`}
+                            >
+                              <Icon width={13} height={13} />
+                            </span>
+                            <span className="text-[13px] font-medium text-text">{d.name}</span>
                           </div>
-                          <div className="truncate text-[11px] text-text-muted">
-                            {d.location} · {meta.label}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <div className="font-mono text-[15px] font-semibold tabular text-text">
-                          {kwh(d.energyConsumed)}{" "}
-                          <span className="text-[11px] font-normal text-text-muted">kWh</span>
-                        </div>
-                        <div className="font-mono text-[10px] tabular text-text-secondary">
-                          {percent(share)} share
-                        </div>
-                      </div>
-                    </div>
-                    <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-surface-3">
-                      <div
-                        className="h-full rounded-full bg-accent transition-all"
-                        style={{ width: `${Math.max(2, (d.energyConsumed / maxEnergy) * 100)}%` }}
-                      />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                        </td>
+                        <td className="py-2.5 text-[12px] text-text-secondary">{meta.label}</td>
+                        <td className="py-2.5 text-[12px] text-text-secondary">{d.location}</td>
+                        <td className="py-2.5 text-right font-mono text-[12px] font-semibold tabular text-text">
+                          {kwh(d.energyConsumed)} <span className="font-normal text-text-muted">kWh</span>
+                        </td>
+                        <td className="py-2.5 text-right font-mono text-[12px] tabular text-text-secondary">
+                          {percent(share)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </Card>
 
-        <div className="flex flex-col gap-5 lg:col-span-5">
-          <Card>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-[15px] font-semibold text-text">Recent alerts</h2>
-              <Link
-                href="/alerts"
-                className="flex items-center gap-1 text-[12px] text-accent-text transition-colors hover:text-accent"
-              >
-                View all <ArrowRight size={12} />
-              </Link>
-            </div>
-            {alerts.loading ? (
-              <div className="flex flex-col gap-2">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <Skeleton key={i} className="h-16 w-full" />
-                ))}
-              </div>
-            ) : recentAlerts.length === 0 ? (
-              <p className="py-6 text-center text-[12px] text-text-muted">
-                No threshold violations recorded. Quiet grid.
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {recentAlerts.slice(0, 4).map((a) => (
-                  <AlertRow key={a.id} alert={a} />
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          {/* Simulation CTA */}
-          <Card raised className="relative overflow-hidden">
-            <div className="mb-2 flex items-start justify-between">
-              <div>
-                <Overline>Sandbox</Overline>
-                <h3 className="mt-0.5 text-[14px] font-semibold text-text">
-                  Dispatch synthetic telemetry
-                </h3>
-              </div>
-              <FlaskConical size={18} className="text-accent-text" />
-            </div>
-            <p className="mb-3.5 text-[12px] leading-relaxed text-text-secondary">
-              Push normal or spike readings through the ingestion pipeline and watch
-              threshold checks react in real time.
-            </p>
-            <Link href="/simulation">
-              <Button variant="primary" size="sm" className="w-full">
-                Open simulation <ArrowRight size={13} />
-              </Button>
+        {/* Recent incidents */}
+        <Card className="lg:col-span-4">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="type-section tracking-tight text-text">Recent incidents</h2>
+            <Link
+              href="/alerts"
+              className="text-[12px] font-medium text-accent-text hover:text-accent"
+            >
+              View all
             </Link>
-          </Card>
-
-          {/* Insights teaser */}
-          <Card>
-            <div className="mb-2 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Sparkles size={15} className="text-info" />
-                <h3 className="text-[14px] font-semibold text-text">AI insights</h3>
-              </div>
-              <span className="font-mono text-[10px] text-text-muted">LLM-assisted</span>
+          </div>
+          {alerts.loading ? (
+            <div className="flex flex-col gap-2">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <Skeleton key={i} className="h-14 w-full" />
+              ))}
             </div>
-            <p className="mb-3 text-[12px] leading-relaxed text-text-secondary">
-              Generate saving tips and a consumption overview from your telemetry via
-              Groq or Gemini.
+          ) : alerts.error ? (
+            <InlineFetchError
+              message={alerts.error.status === 0 ? "Alert service unreachable." : `Error ${alerts.error.status}.`}
+              onRetry={() => void alerts.reload()}
+            />
+          ) : recentAlerts.length === 0 ? (
+            <p className="py-8 text-center text-[12px] text-text-muted">
+              No incidents recorded. Quiet grid.
             </p>
-            <Link href="/insights">
-              <Button size="sm" className="w-full">
-                Inspect insights <ArrowRight size={13} />
-              </Button>
-            </Link>
-          </Card>
-        </div>
+          ) : (
+            <ul className="flex flex-col">
+              {recentAlerts.slice(0, 4).map((a) => (
+                <IncidentRow key={a.id} alert={a} />
+              ))}
+            </ul>
+          )}
+          {violations7d > 0 && (
+            <div className="mt-3 border-t border-border pt-3 text-[11px] text-text-muted">
+              {violations7d} violation{violations7d === 1 ? "" : "s"} in the last 7 days.
+            </div>
+          )}
+        </Card>
       </div>
     </>
   );
 }
 
-/* ---------- pieces ---------- */
+/* ---------- KPI card ---------- */
 
-function StatTile({
+function KpiCard({
   label,
   value,
   unit,
-  hint,
-  tone = "neutral",
-  icon,
+  sub,
+  subTone,
+  onRetry,
+  spark,
+  valueText = false,
+  right,
 }: {
   label: string;
   value: string | null;
   unit: string;
-  hint: string;
-  tone?: "neutral" | "accent" | "warning" | "critical";
-  icon?: React.ReactNode;
+  sub: string;
+  subTone?: "critical";
+  onRetry?: () => void;
+  spark?: number[];
+  valueText?: boolean;
+  right?: ReactNode;
 }) {
-  const valueTone =
-    tone === "accent"
-      ? "text-accent-text"
-      : tone === "warning"
-        ? "text-warning-text"
-        : tone === "critical"
-          ? "text-critical-text"
-          : "text-text";
   return (
-    <Card raised className="flex flex-col justify-between">
-      <div className="mb-3 flex items-center justify-between">
-        <Overline className="flex items-center gap-1.5">
-          {icon}
-          {label}
-        </Overline>
+    <Card className="flex flex-col">
+      <span className="text-[12px] font-medium text-text-muted">{label}</span>
+      <div className="mt-2 flex items-end justify-between gap-2">
+        <div className="flex items-baseline gap-1.5">
+          {value === null ? (
+            <Skeleton className="h-8 w-20" />
+          ) : (
+            <span
+              className={`tabular font-mono font-semibold leading-none tracking-tight text-text ${
+                valueText ? "text-[22px]" : "type-kpi"
+              }`}
+            >
+              {value}
+            </span>
+          )}
+          {unit && <span className="text-[12px] text-text-muted">{unit}</span>}
+        </div>
+        {spark && spark.length > 1 && <Sparkline data={spark} />}
+        {right}
       </div>
-      <div className="flex items-baseline gap-1.5">
-        {value === null ? (
-          <Skeleton className="h-8 w-20" />
-        ) : (
-          <span className={`font-mono text-[28px] font-semibold leading-none tabular ${valueTone}`}>
-            {value}
-          </span>
+      <p
+        className={`mt-2 text-[11px] ${subTone === "critical" ? "text-critical-text" : "text-text-muted"}`}
+      >
+        {sub}
+        {onRetry && (
+          <>
+            {" · "}
+            <button onClick={onRetry} className="underline hover:no-underline">
+              retry
+            </button>
+          </>
         )}
-        <span className="text-[12px] text-text-muted">{unit}</span>
-      </div>
-      <div className="mt-3 truncate rounded-[var(--radius-sm)] bg-surface-0 px-2.5 py-1.5 text-[11px] text-text-muted">
-        {hint}
-      </div>
+      </p>
     </Card>
   );
 }
 
-function AlertRow({ alert }: { alert: AlertDto }) {
+function Sparkline({ data }: { data: number[] }) {
+  const points = data.map((v, i) => ({ i, v }));
+  return (
+    <div className="h-9 w-24 shrink-0" aria-hidden>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={points} margin={{ top: 2, right: 0, bottom: 0, left: 0 }}>
+          <Area
+            type="monotone"
+            dataKey="v"
+            stroke="var(--accent)"
+            strokeWidth={2}
+            fill="var(--accent-soft)"
+            dot={false}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/* ---------- incident row ---------- */
+
+function IncidentRow({ alert }: { alert: AlertDto }) {
   const over = alert.energyConsumed > alert.threshold;
   return (
-    <li className="rounded-[var(--radius)] bg-surface-1 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span
-          className={
-            over
-              ? "text-[12px] font-semibold text-critical-text"
-              : "text-[12px] font-semibold text-warning-text"
-          }
-        >
-          Threshold violation
-        </span>
-        <span className="font-mono text-[10px] text-text-muted">
-          {relativeTime(alert.createdAt)}
-        </span>
-      </div>
-      <p className="mt-1 text-[12px] leading-snug text-text-secondary">
-        Load reached{" "}
-        <strong className={over ? "font-mono text-critical-text" : "font-mono text-warning-text"}>
-          {kwh(alert.energyConsumed, 2)} kWh
-        </strong>{" "}
-        against a {kwh(alert.threshold, 2)} kWh limit.
-      </p>
-      <div className="mt-1.5 font-mono text-[10px] text-text-muted">
-        {compactDateTime(alert.createdAt)} · {alert.sent ? "email sent" : "not sent"}
+    <li className="flex items-start gap-3 border-b border-border py-3 last:border-b-0">
+      <span
+        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+          over ? "bg-critical-soft text-critical-text" : "bg-warning-soft text-warning-text"
+        }`}
+      >
+        <WarningTriangle width={14} height={14} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2">
+          <span className="truncate text-[13px] font-semibold text-text">
+            {over ? "Threshold violation" : "Threshold notice"}
+          </span>
+          <Badge tone={over ? "critical" : "warning"}>{over ? "High" : "Warning"}</Badge>
+        </div>
+        <p className="mt-0.5 text-[12px] text-text-secondary">
+          Load <strong className="font-mono text-critical-text">{kwh(alert.energyConsumed, 2)} kWh</strong>{" "}
+          &gt; {kwh(alert.threshold, 2)} kWh limit
+        </p>
+        <div className="mt-0.5 font-mono text-[10px] text-text-muted">
+          {compactDateTime(alert.createdAt)} · {relativeTime(alert.createdAt)} ·{" "}
+          {alert.sent ? "email sent" : "not sent"}
+        </div>
       </div>
     </li>
   );
 }
 
-function typeBreakdown(devices: DeviceDto[]): string {
-  if (!devices.length) return "No hardware registered";
-  const counts = new Map<string, number>();
-  for (const d of devices) counts.set(d.type, (counts.get(d.type) ?? 0) + 1);
-  return [...counts.entries()]
-    .map(([type, n]) => `${n} ${type.toLowerCase()}`)
-    .join(" · ");
+/* ---------- shared ---------- */
+
+function InlineFetchError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-2 rounded-[var(--radius)] border border-border bg-surface-1 px-6 py-8 text-center">
+      <WifiOff width={18} height={18} className="text-critical-text" />
+      <p className="text-[12px] text-text-secondary">{message}</p>
+      <Button size="sm" onClick={onRetry}>
+        <Refresh width={12} height={12} /> Retry
+      </Button>
+    </div>
+  );
 }
 
 function DashboardSkeleton() {
   return (
     <>
       <div className="mb-6">
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="mt-2 h-4 w-64" />
+        <Skeleton className="h-8 w-56" />
+        <Skeleton className="mt-2 h-4 w-80" />
       </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
           <Skeleton key={i} className="h-32" />
         ))}
       </div>
-      <Skeleton className="mt-5 h-96 w-full" />
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        <Skeleton className="h-96 lg:col-span-8" />
+        <div className="flex flex-col gap-5 lg:col-span-4">
+          <Skeleton className="h-56" />
+          <Skeleton className="h-44" />
+        </div>
+      </div>
     </>
   );
 }

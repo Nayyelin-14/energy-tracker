@@ -40,6 +40,7 @@ export interface DeviceDto {
 }
 
 export interface UsageDeviceDto {
+  deviceId?: number;
   name: string;
   type: string;
   location: string;
@@ -52,9 +53,13 @@ export interface UsageDto {
 
 export interface EnergyPointDto {
   energyConsumed: number;
+  /** Bucket start (ISO instant) — emitted by the usage service; optional
+   *  only for defensive tolerance of older payloads. */
+  time?: string;
 }
 
 export interface DeviceSeriesDto {
+  deviceId?: number;
   name: string;
   type: string;
   location: string;
@@ -62,8 +67,9 @@ export interface DeviceSeriesDto {
 }
 
 export interface UsageSeriesDto {
+  userId?: number;
   interval: "hour" | "day";
-  days: number;
+  days?: number;
   devices: DeviceSeriesDto[];
 }
 
@@ -113,19 +119,27 @@ export interface InsightDto {
 export interface ProviderCatalogDto {
   defaultProvider?: string;
   defaultModel?: string;
+  maxDays?: number;
+  defaultDays?: number;
   providers: ProviderEntry[];
 }
 
 export interface ProviderEntry {
-  name: string;
-  models: string[];
-  available: boolean;
+  id: string;
+  displayName: string;
+  models: ModelInfo[];
+}
+
+export interface ModelInfo {
+  id: string;
+  displayName: string;
 }
 
 export interface SimulateResponse {
   deviceId?: number;
   mode?: string;
-  readings?: number;
-  totalEnergy?: number;
+  // ingestion-service returns `readingsSent` / `totalEnergyKwh`
+  readingsSent?: number;
+  totalEnergyKwh?: number;
   message?: string;
 }
